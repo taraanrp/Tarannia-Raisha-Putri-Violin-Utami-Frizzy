@@ -1,0 +1,206 @@
+# -*- coding: utf-8 -*-
+"""
+Tugas Besar Kecerdasan Buatan
+Judul: Prediksi Estimasi Waktu Penyelesaian Laundry Menggunakan Regresi Linear
+"""
+
+import numpy as np
+import pandas as pd
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler, OneHotEncoder
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
+from sklearn.linear_model import LinearRegression
+import ipywidgets as widgets
+from IPython.display import display, clear_output
+
+%matplotlib inline
+
+# ----------------------------
+# 1. GENERATE DATA (tanpa jenis kain)
+# ----------------------------
+np.random.seed(42)
+n_samples = 2500
+
+jenis_cuci = np.random.choice(['Kiloan', 'Satuan'], n_samples, p=[0.65, 0.35])
+jumlah_item = np.random.randint(1, 11, n_samples)
+berat = np.where(
+    jenis_cuci == 'Kiloan',
+    np.random.uniform(0.5, 20, n_samples),
+    jumlah_item * 0.25
+)
+
+layanan = np.random.choice(['Reguler (2-3 hari)', 'Express (1 hari)'], n_samples, p=[0.7, 0.3])
+mesin_cuci = np.random.randint(1, 5, n_samples)
+mesin_pengering = np.random.randint(1, 5, n_samples)
+jumlah_mesin = mesin_cuci + mesin_pengering
+tanggal_masuk = np.random.randint(1, 31, n_samples)
+jam_masuk = np.random.randint(6, 22, n_samples)
+
+antrean = np.where(
+    (jam_masuk >= 10) & (jam_masuk <= 16),
+    np.random.exponential(1.6, n_samples),
+    np.random.exponential(0.6, n_samples)
+)
+
+waktu_pengerjaan = (
+    0.5 * berat +
+    np.where(layanan == 'Express (1 hari)', -10.0, 0.0) +
+    (-0.4 * jumlah_mesin) +
+    (0.03 * tanggal_masuk) +
+    (0.05 * np.abs(jam_masuk - 13)) +
+    np.random.normal(0, 0.25, n_samples)
+)
+
+waktu_selesai_total = np.maximum(antrean + waktu_pengerjaan, 0.5)
+
+data = pd.DataFrame({
+    'jenis_cuci': jenis_cuci,
+    'berat_kg': berat,
+    'layanan': layanan,
+    'jumlah_mesin': jumlah_mesin,
+    'waktu_antrean_jam': antrean,
+    'tanggal_masuk': tanggal_masuk,
+    'jam_masuk': jam_masuk,
+    'estimasi_waktu_selesai_jam': waktu_selesai_total
+})
+
+# ----------------------------
+# 2. TRAIN MODEL
+# ----------------------------
+X = data[['jenis_cuci', 'berat_kg', 'layanan', 'jumlah_mesin', 'waktu_antrean_jam', 'tanggal_masuk', 'jam_masuk']]
+y = data['estimasi_waktu_selesai_jam']
+
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+
+preprocessor = ColumnTransformer(
+    transformers=[
+        ('num', StandardScaler(), ['berat_kg', 'jumlah_mesin', 'waktu_antrean_jam', 'tanggal_masuk', 'jam_masuk']),
+        ('cat', OneHotEncoder(drop='first', handle_unknown='ignore'), ['jenis_cuci', 'layanan'])
+    ]
+)
+
+model = Pipeline([('prep', preprocessor), ('reg', LinearRegression())])
+model.fit(X_train, y_train)
+
+# ----------------------------
+# 3. INTERACTIVE UI DENGAN HARGA
+# ----------------------------
+print("Prediksi Estimasi Waktu Penyelesaian Laundry")
+print("-" * 50)
+
+# Widget tetap
+jenis_cuci_widget = widgets.Dropdown(options=['Kiloan', 'Satuan'], value='Kiloan', description='Jenis Cuci:')
+layanan_widget = widgets.Dropdown(options=['Reguler (2-3 hari)', 'Express (1 hari)'], value='Reguler (2-3 hari)', description='Jenis Layanan:')
+mesin_cuci_widget = widgets.IntSlider(value=2, min=1, max=4, step=1, description='Mesin Cuci:')
+mesin_pengering_widget = widgets.IntSlider(value=2, min=1, max=4, step=1, description='Mesin Pengering:')
+tanggal_widget = widgets.IntSlider(value=15, min=1, max=31, step=1, description='Tanggal Masuk:')
+jam_widget = widgets.IntSlider(value=10, min=6, max=22, step=1, description='Jam Masuk (24 jam):')
+
+# Widget kondisional
+berat_widget = widgets.FloatSlider(value=5.0, min=0.5, max=20.0, step=0.5, description='Berat (kg):')
+jumlah_item_widget = widgets.IntSlider(value=4, min=1, max=10, step=1, description='Jumlah Item:')
+
+input_container = widgets.VBox([])
+output_area = widgets.Output()
+
+def update_input(change):
+    if jenis_cuci_widget.value == 'Kiloan':
+        input_container.children = [berat_widget]
+    else:
+        input_container.children = [jumlah_item_widget]
+
+jenis_cuci_widget.observe(update_input, names='value')
+
+def on_predict_click(b):
+    with output_area:
+        clear_output()
+
+        jenis_cuci_val = jenis_cuci_widget.value
+        layanan_val = layanan_widget.value
+        mesin_cuci_val = mesin_cuci_widget.value
+        mesin_pengering_val = mesin_pengering_widget.value
+        tanggal_val = tanggal_widget.value
+        jam_masuk_val = jam_widget.value
+
+        # Hitung berat dan item
+        if jenis_cuci_val == 'Kiloan':
+            berat_val = berat_widget.value
+            item_val = None
+        else:
+            item_val = jumlah_item_widget.value
+            berat_val = item_val * 0.25
+
+        jumlah_mesin_val = mesin_cuci_val + mesin_pengering_val
+
+        # Simulasi antrean
+        if 10 <= jam_masuk_val <= 16:
+            antrean_val = 1.5
+        else:
+            antrean_val = 0.6
+
+        # Prediksi durasi pengerjaan
+        input_data = pd.DataFrame({
+            'jenis_cuci': [jenis_cuci_val],
+            'berat_kg': [berat_val],
+            'layanan': [layanan_val],
+            'jumlah_mesin': [jumlah_mesin_val],
+            'waktu_antrean_jam': [antrean_val],
+            'tanggal_masuk': [tanggal_val],
+            'jam_masuk': [jam_masuk_val]
+        })
+
+        pred_waktu_total = model.predict(input_data)[0]
+        pred_waktu_total = max(pred_waktu_total, 0.1)
+        durasi_total = antrean_val + pred_waktu_total
+
+        # Hitung waktu selesai nyata
+        waktu_selesai_decimal = jam_masuk_val + durasi_total
+        jam_selesai = int(waktu_selesai_decimal)
+        menit_selesai = int((waktu_selesai_decimal - jam_selesai) * 60)
+        waktu_selesai_str = f"{jam_selesai}:{menit_selesai:02d}"
+
+        # === HITUNG HARGA ===
+        if jenis_cuci_val == 'Satuan':
+            if "Reguler" in layanan_val:
+                harga_per_satuan = 10000
+                total_harga = jumlah_item_widget.value * harga_per_satuan
+            else:  # Express
+                harga_per_satuan = 13000
+                total_harga = jumlah_item_widget.value * harga_per_satuan
+        else:  # Kiloan
+            if "Reguler" in layanan_val:
+                harga_per_kg = 7000
+                total_harga = round(berat_val * harga_per_kg)
+            else:  # Express
+                harga_per_kg = 8000
+                total_harga = round(berat_val * harga_per_kg)
+
+        # Tampilkan hasil
+        print("----------------LAYANAN LAUNDRY---------------")
+        print(f"  Jenis Cuci       : {jenis_cuci_val}")
+        if jenis_cuci_val == 'Kiloan':
+            print(f"  Berat            : {berat_val:.2f} kg")
+        else:
+            print(f"  Jumlah Item      : {item_val} pcs")
+        print(f"  Layanan          : {layanan_val}")
+        print(f"  Mesin Cuci       : {mesin_cuci_val}")
+        print(f"  Mesin Pengering  : {mesin_pengering_val}")
+        print(f"  Tanggal Masuk    : {tanggal_val}")
+        print(f"  Jam Masuk        : {jam_masuk_val}.00")
+        print(f"  Waktu Antrean    : {antrean_val:.1f} jam (otomatis)")
+        print(f"\nDurasi Total     : {durasi_total:.2f} jam")
+        print(f"Estimasi waktu selesai: {waktu_selesai_str}")
+        print(f"Total harga      : Rp {total_harga:,}")
+        print("----------------------------------------------")
+        print("Silahkan ambil laundry, sesuai dengan estimasi")
+
+predict_button = widgets.Button(description="Hitung Prediksi", button_style='success')
+predict_button.on_click(on_predict_click)
+
+display(jenis_cuci_widget)
+display(input_container)
+display(layanan_widget)
+display(mesin_cuci_widget, mesin_pengering_widget)
+display(tanggal_widget, jam_widget)
+display(predict_button, output_area)
